@@ -44,6 +44,14 @@ _Avoid_: mode linéaire, vue ligne
 Le demi-cercle sans **Allées** : les **Produits** d'une même **Distance** forment un arc autour du **Centre**.
 _Avoid_: rayons, amphithéâtre
 
+**Disposition**:
+La place des **Produits** dans le magasin : en demi-cercle ou à l'échelle, avec ou sans **Allées**. À distinguer du **Rendu**.
+_Avoid_: représentation, vue
+
+**Rendu**:
+L'aspect de l'image, simple ou réaliste. Il ne déplace aucun **Produit**.
+_Avoid_: mode, version
+
 **Pas**:
 L'unité de marche du **Plan à l'échelle** : 80 cm, qui représentent 20 km.
 _Avoid_: mètre, foulée

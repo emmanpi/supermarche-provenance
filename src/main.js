@@ -16,6 +16,8 @@ const parId = new Map(produits.map(p => [p.id, p]));
 // Deux réglages : la forme (demi-cercle ou avenue à l'échelle) et les catégories (avec ou sans)
 const PLANS = { cercle: calculerPlan, eventail: calculerEventail, ligne: calculerLigne, ensemble: calculerEnsemble };
 const demande = new URLSearchParams(location.search).get('plan'), plan = Object.hasOwn(PLANS, demande ?? '') ? demande : 'eventail';
+// Le rendu réaliste (?rendu=realiste) est un réglage à part, valable pour tous les plans
+const realiste = new URLSearchParams(location.search).get('rendu') === 'realiste', realisme = realiste ? await import('./realisme.js') : null;
 const droite = plan === 'ligne' || plan === 'ensemble', melange = plan === 'eventail' || plan === 'ensemble', ensemble = droite && melange;
 const { meubles, infos } = PLANS[plan](produits);
 const kmDe = p => infos.get(p.id).km, rayonDe = p => infos.get(p.id).r;
@@ -42,11 +44,14 @@ camera.rotation.order = 'YXZ';
 renderer.toneMapping = THREE.NeutralToneMapping;
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.42;
-scene.add(new THREE.HemisphereLight('#ffffff', '#c3c0b6', 1.55));
+const ciel = new THREE.HemisphereLight('#ffffff', '#c3c0b6', 1.55); scene.add(ciel);
 const soleil = new THREE.DirectionalLight('#fffaf0', 0.95); soleil.position.set(2, 10, 6); scene.add(soleil);
 
 // ---------- Le local ----------
 const basique = o => new THREE.MeshBasicMaterial({ toneMapped: false, ...o });
+/** Une surface éclairée en rendu réaliste, peinte à plat sinon. */
+const surface = (o, roughness = 0.75) => realiste ? new THREE.MeshStandardMaterial({ roughness, ...o }) : basique(o);
+const decor = {};
 const mat = (c, r = 0.7) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
 {
   const carreau = toile(512, 512, x => {
@@ -58,13 +63,13 @@ const mat = (c, r = 0.7) => new THREE.MeshStandardMaterial({ color: c, roughness
   });
   carreau.wrapS = carreau.wrapT = THREE.RepeatWrapping; carreau.repeat.set(LARG / 2.4, LONG / 2.4);
   // Sol légèrement transparent au-dessus de néons en miroir : le reflet ciré d'un vrai supermarché
-  const sol = new THREE.Mesh(new THREE.PlaneGeometry(LARG, LONG).rotateX(-Math.PI / 2), basique({ map: carreau, transparent: true, opacity: 0.72, depthWrite: false })); sol.position.z = ZMILIEU; sol.renderOrder = -3; scene.add(sol);
+  const sol = new THREE.Mesh(new THREE.PlaneGeometry(LARG, LONG).rotateX(-Math.PI / 2), surface({ map: carreau, transparent: true, opacity: 0.72, depthWrite: false }, 0.5)); decor.sol = sol; sol.position.z = ZMILIEU; sol.renderOrder = -3; scene.add(sol);
   const dalle = toile(256, 256, x => { x.fillStyle = '#d3d6d5'; x.fillRect(0, 0, 256, 256); x.strokeStyle = '#bfc4c4'; x.lineWidth = 6; x.strokeRect(0, 0, 256, 256); });
   dalle.wrapS = dalle.wrapT = THREE.RepeatWrapping; dalle.repeat.set(LARG / 1.2, LONG / 1.2);
-  const plafond = new THREE.Mesh(new THREE.PlaneGeometry(LARG, LONG).rotateX(Math.PI / 2), basique({ map: dalle })); plafond.position.set(0, HAUT, ZMILIEU); scene.add(plafond);
+  const plafond = new THREE.Mesh(new THREE.PlaneGeometry(LARG, LONG).rotateX(Math.PI / 2), surface({ map: dalle }, 0.95)); plafond.userData.enveloppe = true; plafond.position.set(0, HAUT, ZMILIEU); scene.add(plafond);
   const mur = toile(8, 256, (x, l, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#d6d9d7'); g.addColorStop(0.35, '#eceeeb'); g.addColorStop(0.93, '#dfe1de'); x.fillStyle = g; x.fillRect(0, 0, l, h); x.fillStyle = '#8d9595'; x.fillRect(0, h - 9, l, 9); });
   for (let i = 0; i < 4; i++) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(i % 2 ? LONG : LARG, HAUT), basique({ map: mur })), a = i * Math.PI / 2;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(i % 2 ? LONG : LARG, HAUT), surface({ map: mur }, 0.9)), a = i * Math.PI / 2; m.userData.enveloppe = true;
     m.position.set(Math.sin(a) * -LARG / 2, HAUT / 2, i === 2 ? ENTREE : i ? ZMILIEU : ZFOND); m.rotation.y = a; scene.add(m);
   }
   const pas = 6, nx = Math.floor(LARG / pas), nz = Math.floor(LONG / pas), n = nx * nz, M = new THREE.Matrix4();
@@ -77,7 +82,7 @@ const mat = (c, r = 0.7) => new THREE.MeshStandardMaterial({ color: c, roughness
     const x = (i + 0.5 - nx / 2) * pas, z = ZMILIEU + (j + 0.5 - nz / 2) * pas;
     neons.setMatrixAt(i * nz + j, M.makeTranslation(x, HAUT - 0.06, z)); reflets.setMatrixAt(i * nz + j, M.makeTranslation(x, -HAUT, z));
   }
-  neons.frustumCulled = reflets.frustumCulled = false; scene.add(neons, reflets);
+  neons.frustumCulled = reflets.frustumCulled = false; decor.neons = neons; scene.add(neons); if (!realiste) scene.add(reflets);
 }
 
 // ---------- Marquage au sol : de la géométrie, nette à toute distance ----------
@@ -173,7 +178,7 @@ const LETTRES = toile(80, 1560, x => {
 });
 const enseignes = [], placeDe = new Map(); // produit → où se tenir, où regarder
 function enseigne(parent, l, h, y, t, rang) {
-  const m = basique({ map: t, transparent: true }), fil = basique({ color: '#9da4a5', transparent: true }), g = new THREE.Group(); g.position.y = y;
+  const m = surface({ map: t, transparent: true }, 0.55), fil = basique({ color: '#9da4a5', transparent: true }), g = new THREE.Group(); g.position.y = y;
   for (const s of [-1, 1]) {
     const f = new THREE.Mesh(new THREE.PlaneGeometry(l, h), m); f.position.z = s * 0.012; if (s < 0) f.rotation.y = Math.PI; g.add(f);
     const c = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, HAUT - y - h / 2, 4), fil); c.position.set(s * l * 0.42, (HAUT - y + h / 2) / 2, 0); g.add(c);
@@ -188,16 +193,16 @@ for (const m of meubles) {
   const pose = (geo, mm, x, y, z) => { const o = new THREE.Mesh(geo, mm); o.position.set(x, y, z); g.add(o); return o; };
   const cube = new THREE.BoxGeometry(1, 1, 1), plan = new THREE.PlaneGeometry(1, 1);
   piece('dos', cube, mat('#c4cac9'), place(0, 0.78, -FOND / 2 + 0.01, W, 1.56, 0.025), terne);
-  piece('fond', plan, basique({ map: DEG }), place(0, 0.78, -FOND / 2 + 0.024, W, 1.56), terne);
+  piece('fond', plan, realiste ? mat('#c9cecd', 0.55) : basique({ map: DEG }), place(0, 0.78, -FOND / 2 + 0.024, W, 1.56), terne);
   piece('plinthe', cube, mat('#7d8586'), place(0, 0.03, 0, W - 0.02, 0.06, FOND - 0.04), terne);
   for (const s of [-1, 1]) piece('montant', cube, mat('#e3e6e4', 0.45), place(s * (W / 2 - 0.012), 0.79, -FOND / 2 + 0.045, 0.024, 1.58, 0.07), terne);
   for (const y of ETAGERES) {
     piece('etagere', cube, mat('#e6e8e5', 0.5), place(0, y - 0.012, 0, W, 0.024, FOND), terne);
     piece('rail', cube, mat('#aeb6b7', 0.4), place(0, y - 0.017, FOND / 2 + 0.003, W, 0.042, 0.01), terne);
-    piece('ombre', new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), basique({ map: FONDU, transparent: true, depthWrite: false }), place(0, y + 0.002, 0, W - 0.02, 1, FOND - 0.02), 1, 0);
+    if (!realiste) piece('ombre', new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), basique({ map: FONDU, transparent: true, depthWrite: false }), place(0, y + 0.002, 0, W - 0.02, 1, FOND - 0.02), 1, 0);
   }
   piece('lettres', plan, basique({ map: LETTRES, transparent: true, alphaTest: 0.5 }), place(-W / 2 + 0.027, 0.78, FOND / 2 + 0.0135, 0.05, 1.56), m.reserve ? 0.5 : 1);
-  piece('halo', new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), basique({ map: ombreT, transparent: true, depthWrite: false }), place(0, 0.012, 0.03, W * 1.55, 1, 1.5), 1, 0);
+  if (!realiste) piece('halo', new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), basique({ map: ombreT, transparent: true, depthWrite: false }), place(0, 0.012, 0.03, W * 1.55, 1, 1.5), 1, 0);
 
   const pw = Math.min(3.4, W, 1.05 + m.r * 0.05), signales = m.panneau ?? m.produits, kms = signales.map(kmDe), a = kmCourt(Math.min(...kms)), b = kmCourt(Math.max(...kms));
   const lieux = [...new Set(signales.map(p => p.provenance?.nom.split(', ').at(-1)))].join(', ');
@@ -214,11 +219,11 @@ for (const m of meubles) {
       teintes.push(new THREE.Color().setScalar((f.ratio ? 1 : 0.86 + alea() * 0.2) * terne));
     }
     for (const [geo, c] of f.pieces) {
-      const mm = c === 'etiquette' ? new THREE.MeshStandardMaterial({ map: emballage(p, f.ratio), roughness: 0.6 }) : mat(c || p.couleur, c ? 0.6 : f.lisse);
+      const mm = c === 'etiquette' ? new THREE.MeshStandardMaterial({ map: emballage(p, f.ratio), roughness: 0.6 }) : realiste ? realisme.matiere(c || p.couleur, c ? 0.6 : f.lisse, !f.ratio) : mat(c || p.couleur, c ? 0.6 : f.lisse);
       if (f.plat) mm.flatShading = true;
       const inst = new THREE.InstancedMesh(geo, mm, M.length); M.forEach((k, n) => { inst.setMatrixAt(n, k); inst.setColorAt(n, teintes[n]); }); inst.computeBoundingSphere(); g.add(inst);
     }
-    const lp = Math.min(0.32, w); pose(new THREE.PlaneGeometry(lp, lp * 0.3667), basique({ map: prix(p), color: new THREE.Color().setScalar(m.reserve ? 0.55 : 1) }), cx, Math.max(y - 0.045, 0.07), FOND / 2 + 0.016);
+    const lp = Math.min(0.32, w); pose(new THREE.PlaneGeometry(lp, lp * 0.3667), surface({ map: prix(p), color: new THREE.Color().setScalar(m.reserve ? 0.55 : 1) }), cx, Math.max(y - 0.045, 0.07), FOND / 2 + 0.016);
     const cible = pose(new THREE.BoxGeometry(w, 0.34, FOND + 0.06), basique({ visible: false }), cx, y + 0.1, 0.02); cible.userData = { p, m }; cibles.push(cible);
     placeDe.set(p.id, { devant: new THREE.Vector3(cx, 0, FOND / 2 + 0.95).applyMatrix4(g.matrix), rayon: new THREE.Vector3(cx, y, 0).applyMatrix4(g.matrix) });
   });
@@ -256,7 +261,7 @@ const BORNE = droite ? { x: -2.5, z: -2.3 } : { x: -2.95, z: -1.62 };
   for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.025, 1.0, 0.025), mat('#8d9595')); p.position.set(s * 0.42, 1.5, -0.13); g.add(p); }
   for (const s of [1, -1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.3), basique({ map: t })); p.position.set(0, 2.0, -0.13 + s * 0.016); if (s < 0) p.rotation.y = Math.PI; g.add(p); }
   const tableau = new THREE.Group(); tableau.position.set(0, 2, -0.13); g.add(tableau); enseignes.push({ g: tableau, m: {}, fil: {}, l: 0.96, h: 0.3, rang: -1, a: 1, cible: 1, fixe: true });
-  const pied = auSol(new THREE.PlaneGeometry(1.7, 1.4).rotateX(-Math.PI / 2), basique({ map: ombreT }), 0.011); pied.position.x = BORNE.x; pied.position.z = BORNE.z; pied.rotation.y = g.rotation.y;
+  if (!realiste) { const pied = auSol(new THREE.PlaneGeometry(1.7, 1.4).rotateX(-Math.PI / 2), basique({ map: ombreT }), 0.011); pied.position.x = BORNE.x; pied.position.z = BORNE.z; pied.rotation.y = g.rotation.y; }
   const cible = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.2, 0.8), basique({ visible: false })); cible.position.y = 1.1; cible.userData = { borne: true }; g.add(cible); cibles.push(cible);
 }
 
@@ -389,7 +394,7 @@ const MARCHE = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1
 addEventListener('keydown', e => {
   if (consoleEl.open) return;
   if (actif && (e.key === '/' || e.code === 'KeyF') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); return ouvrirConsole(); }
-  if (e.code === 'Escape') fermer();
+  if (e.code === 'Escape') { fermer(); $('#affichage').open = false; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (actif && (MARCHE[e.code] || e.code.startsWith('Arrow'))) e.preventDefault();
   touches.add(e.code);
@@ -422,12 +427,31 @@ for (const [id, touche] of [['#avancer', 'KeyW'], ['#reculer', 'KeyS']]) {
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, stop);
   b.addEventListener('contextmenu', e => e.preventDefault());
 }
+// Deux familles de réglages à ne pas mélanger : la disposition déplace les produits, le rendu change seulement l'image
+const nomPlan = (echelle, sansAllees) => echelle ? (sansAllees ? 'ensemble' : 'ligne') : (sansAllees ? 'eventail' : 'cercle');
 const REGLAGES = [
-  [droite ? (melange ? 'Voir en éventail' : 'Voir en demi-cercle') : 'Voir à l\'échelle', droite ? (melange ? 'eventail' : 'cercle') : (melange ? 'ensemble' : 'ligne')],
-  [melange ? 'Remettre les catégories' : 'Enlever les catégories', melange ? (droite ? 'ligne' : 'cercle') : (droite ? 'ensemble' : 'eventail')],
+  ['Disposition', [
+    [['Demi-cercle', !droite, { plan: nomPlan(false, melange) }], ['À l\'échelle', droite, { plan: nomPlan(true, melange) }]],
+    [['Par catégories', !melange, { plan: nomPlan(droite, false) }], ['Tout ensemble', melange, { plan: nomPlan(droite, true) }]],
+  ]],
+  ['Rendu', [[['Simple', !realiste, { realiste: false }], ['Réaliste', realiste, { realiste: true }]]]],
 ];
-for (const zone of document.querySelectorAll('.plans')) for (const [texte, vers] of REGLAGES) {
-  const b = el('button', texte); b.type = 'button'; b.onclick = () => { location.search = vers === 'eventail' ? '' : '?plan=' + vers; }; zone.append(b);
+function regler(choix) {
+  const vers = { plan, realiste, ...choix }, q = new URLSearchParams();
+  if (vers.plan !== 'eventail') q.set('plan', vers.plan);
+  if (vers.realiste) q.set('rendu', 'realiste');
+  // Changer de rendu ne déplace rien : on se retrouve au même endroit après le rechargement
+  if (actif && vers.plan === plan) try { sessionStorage.setItem('reprise', JSON.stringify({ plan, joueur, guide: guide?.p.id })); } catch { /* stockage refusé : on repart de l'entrée */ }
+  location.search = q;
+}
+for (const zone of document.querySelectorAll('.reglages')) for (const [titre, lignes] of REGLAGES) {
+  const groupe = el('fieldset'); groupe.append(el('legend', titre));
+  for (const ligne of lignes) {
+    const choix = el('div', '', 'choix');
+    for (const [texte, choisi, vers] of ligne) { const b = el('button', texte); b.type = 'button'; b.setAttribute('aria-pressed', choisi); b.onclick = () => { if (!choisi) regler(vers); }; choix.append(b); }
+    groupe.append(choix);
+  }
+  zone.append(groupe);
 }
 if (plan === 'eventail') $('#intro p').textContent = 'Tous les produits s\'ouvrent en éventail autour de vous. Plus vous avancez, plus ils viennent de loin. Les pommes de Genève sont à ' + longueur(meubleDe.get('pomme-ge').r) + '. Pour les bananes, il va falloir marcher.';
 if (droite) {
@@ -578,8 +602,13 @@ function ouvrirConsole() {
 $('#ouvrir-plan').onclick = ouvrirConsole; $('#fermer-console').onclick = () => consoleEl.close();
 consoleEl.addEventListener('click', e => { if (e.target === consoleEl) consoleEl.close(); });
 
-function taille() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+const effets = realiste ? realisme.activer({ renderer, scene, camera, ...decor, ciel, soleil, joueur, larg: LARG, long: LONG }) : null;
+function taille() { effets ? effets.taille() : renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', taille); taille();
+try {
+  const reprise = JSON.parse(sessionStorage.getItem('reprise')); sessionStorage.removeItem('reprise');
+  if (reprise?.plan === plan) { Object.assign(joueur, reprise.joueur); $('#entrer').click(); $('#affichage').open = true; if (reprise.guide) guider(parId.get(reprise.guide)); }
+} catch { /* pas de reprise possible : on commence à l'entrée */ }
 
 let avant = performance.now(), image = 0;
 renderer.setAnimationLoop(now => {
@@ -589,6 +618,6 @@ renderer.setAnimationLoop(now => {
   const pasY = reduit ? 0 : Math.sin(joueur.marche * (droite ? 2 * Math.PI / LIGNE.pas : 4.4)) * 0.016;
   camera.position.set(joueur.x, OEIL + pasY, joueur.z); camera.rotation.set(joueur.pitch, joueur.yaw, 0);
   camera.updateMatrixWorld(); if (image++ % 4 === 0) trierEnseignes(); fondreEnseignes(dt);
-  renderer.render(scene, camera);
+  effets ? effets.rendre(dt) : renderer.render(scene, camera);
 });
-if (import.meta.env.DEV) window.__magasin = { guider, placeDe, chemin: (a, b) => (grille ??= creerGrille(bloque, { x0: -LARG / 2, x1: LARG / 2, z0: ZFOND, z1: ENTREE }))(a, b), etat: () => guide, joueur, meubleDe, ouvrir, produits, renderer };
+if (import.meta.env.DEV) window.__magasin = { effets, guider, placeDe, chemin: (a, b) => (grille ??= creerGrille(bloque, { x0: -LARG / 2, x1: LARG / 2, z0: ZFOND, z1: ENTREE }))(a, b), etat: () => guide, joueur, meubleDe, ouvrir, produits, renderer };
