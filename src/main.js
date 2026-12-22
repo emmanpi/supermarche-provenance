@@ -4,7 +4,7 @@ import '@fontsource/archivo-narrow/700.css';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import produits from './produits.json';
-import { ALLEES, OUVERTURE, axe, calculerPlan, kmVersMetres, metresVersKm, surCercle, VIDE_CENTRE, RAYON_RESERVE } from './plan.js';
+import { ALLEES, OUVERTURE, axe, calculerPlan, kmVersMetres, metresVersKm, surCercle, RAYON_RESERVE, LIGNE, calculerLigne, calculerEnsemble, calculerEventail, colonne, kmVersLigne, ligneVersKm } from './plan.js';
 import { creerGrille } from './chemin.js';
 import { FORMES, ETROIT, TEXTE, toile, ajuster, emballage } from './formes.js';
 
@@ -13,22 +13,31 @@ await Promise.all(['700 40px "Archivo Narrow"', '500 40px "Archivo Narrow"', '80
 
 const $ = s => document.querySelector(s);
 const parId = new Map(produits.map(p => [p.id, p]));
-const { meubles, infos } = calculerPlan(produits);
+// Deux réglages : la forme (demi-cercle ou avenue à l'échelle) et les catégories (avec ou sans)
+const PLANS = { cercle: calculerPlan, eventail: calculerEventail, ligne: calculerLigne, ensemble: calculerEnsemble };
+const demande = new URLSearchParams(location.search).get('plan'), plan = Object.hasOwn(PLANS, demande ?? '') ? demande : 'cercle';
+const droite = plan === 'ligne' || plan === 'ensemble', melange = plan === 'eventail' || plan === 'ensemble', ensemble = droite && melange;
+const { meubles, infos } = PLANS[plan](produits);
 const kmDe = p => infos.get(p.id).km, rayonDe = p => infos.get(p.id).r;
 const meubleDe = new Map(meubles.flatMap(m => m.produits.map(p => [p.id, m])));
 const NBSP = String.fromCharCode(160);
 const fmt = n => String(Math.round(n)).replace(/(\d)(?=(\d{3})+$)/g, (_, c) => c + NBSP);
 const kmTexte = km => km === null ? 'Provenance inconnue' : fmt(km < 100 ? km : Math.round(km / 10) * 10) + ' km';
 const reduit = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const COTE = 112, HAUT = 4.6, OEIL = 1.66, ENTREE = 3.5; // ENTREE : mur derrière l'arrivée
+const HAUT = 4.6, OEIL = 1.66, ENTREE = 3.5; // ENTREE : mur derrière l'arrivée
+const LARG = ensemble ? 2 * Math.ceil(Math.max(...meubles.map(m => Math.abs(m.x) + m.largeur / 2)) + 3) : droite ? 32 : 112, ZFOND = droite ? -LIGNE.reserve - 8 : -56, ZAVANT = droite ? ENTREE : 56, LONG = ZAVANT - ZFOND, ZMILIEU = (ZAVANT + ZFOND) / 2;
+const BOUT = droite ? LIGNE.reserve : RAYON_RESERVE;
+/** Une longueur du magasin, en pas à l'échelle ou en mètres. */
+const longueur = m => droite ? fmt(Math.max(1, m / LIGNE.pas)) + NBSP + 'pas' : fmt(Math.max(1, m)) + NBSP + 'm';
+const depuisEntree = r => longueur(droite ? r - LIGNE.depart : r);
 
 const canvas = $('#scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#dfe3e4');
-scene.fog = new THREE.Fog('#dfe3e4', 32, 105);
-const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 160);
+scene.fog = droite ? new THREE.Fog('#dfe3e4', 40, 280) : new THREE.Fog('#dfe3e4', 32, 105);
+const camera = new THREE.PerspectiveCamera(68, 1, 0.05, droite ? 300 : 160);
 camera.rotation.order = 'YXZ';
 renderer.toneMapping = THREE.NeutralToneMapping;
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
@@ -47,28 +56,28 @@ const mat = (c, r = 0.7) => new THREE.MeshStandardMaterial({ color: c, roughness
       x.strokeStyle = '#c8c6bc'; x.lineWidth = 1.5; x.strokeRect(i * 128, j * 128, 128, 128);
     }
   });
-  carreau.wrapS = carreau.wrapT = THREE.RepeatWrapping; carreau.repeat.set(COTE / 2.4, COTE / 2.4);
+  carreau.wrapS = carreau.wrapT = THREE.RepeatWrapping; carreau.repeat.set(LARG / 2.4, LONG / 2.4);
   // Sol légèrement transparent au-dessus de néons en miroir : le reflet ciré d'un vrai supermarché
-  const sol = new THREE.Mesh(new THREE.PlaneGeometry(COTE, COTE).rotateX(-Math.PI / 2), basique({ map: carreau, transparent: true, opacity: 0.72 })); sol.renderOrder = -3; scene.add(sol);
+  const sol = new THREE.Mesh(new THREE.PlaneGeometry(LARG, LONG).rotateX(-Math.PI / 2), basique({ map: carreau, transparent: true, opacity: 0.72, depthWrite: false })); sol.position.z = ZMILIEU; sol.renderOrder = -3; scene.add(sol);
   const dalle = toile(256, 256, x => { x.fillStyle = '#d3d6d5'; x.fillRect(0, 0, 256, 256); x.strokeStyle = '#bfc4c4'; x.lineWidth = 6; x.strokeRect(0, 0, 256, 256); });
-  dalle.wrapS = dalle.wrapT = THREE.RepeatWrapping; dalle.repeat.set(COTE / 1.2, COTE / 1.2);
-  const plafond = new THREE.Mesh(new THREE.PlaneGeometry(COTE, COTE).rotateX(Math.PI / 2), basique({ map: dalle })); plafond.position.y = HAUT; scene.add(plafond);
+  dalle.wrapS = dalle.wrapT = THREE.RepeatWrapping; dalle.repeat.set(LARG / 1.2, LONG / 1.2);
+  const plafond = new THREE.Mesh(new THREE.PlaneGeometry(LARG, LONG).rotateX(Math.PI / 2), basique({ map: dalle })); plafond.position.set(0, HAUT, ZMILIEU); scene.add(plafond);
   const mur = toile(8, 256, (x, l, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#d6d9d7'); g.addColorStop(0.35, '#eceeeb'); g.addColorStop(0.93, '#dfe1de'); x.fillStyle = g; x.fillRect(0, 0, l, h); x.fillStyle = '#8d9595'; x.fillRect(0, h - 9, l, 9); });
   for (let i = 0; i < 4; i++) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(COTE, HAUT), basique({ map: mur })), a = i * Math.PI / 2;
-    m.position.set(Math.sin(a) * -COTE / 2, HAUT / 2, i === 2 ? ENTREE : Math.cos(a) * -COTE / 2); m.rotation.y = a; scene.add(m);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(i % 2 ? LONG : LARG, HAUT), basique({ map: mur })), a = i * Math.PI / 2;
+    m.position.set(Math.sin(a) * -LARG / 2, HAUT / 2, i === 2 ? ENTREE : i ? ZMILIEU : ZFOND); m.rotation.y = a; scene.add(m);
   }
-  const pas = 6, n = Math.floor(COTE / pas), M = new THREE.Matrix4();
-  const neons = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.05, 3.4), basique({ color: '#ffffff', fog: false }), n * n);
+  const pas = 6, nx = Math.floor(LARG / pas), nz = Math.floor(LONG / pas), n = nx * nz, M = new THREE.Matrix4();
+  const neons = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.05, 3.4), basique({ color: '#ffffff', fog: droite }), n);
   const reflets = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.1, 4.6).rotateX(-Math.PI / 2), basique({ map: toile(64, 128, (x, l, h) => {
     x.filter = 'blur(9px)'; x.fillStyle = '#fff'; x.fillRect(l * 0.36, h * 0.13, l * 0.28, h * 0.74);
-  }), transparent: true, depthWrite: false }), n * n);
+  }), transparent: true, depthWrite: false }), n);
   reflets.renderOrder = -4;
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    const x = (i + 0.5) * pas - n * pas / 2, z = (j + 0.5) * pas - n * pas / 2;
-    neons.setMatrixAt(i * n + j, M.makeTranslation(x, HAUT - 0.06, z)); reflets.setMatrixAt(i * n + j, M.makeTranslation(x, -HAUT, z));
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    const x = (i + 0.5 - nx / 2) * pas, z = ZMILIEU + (j + 0.5 - nz / 2) * pas;
+    neons.setMatrixAt(i * nz + j, M.makeTranslation(x, HAUT - 0.06, z)); reflets.setMatrixAt(i * nz + j, M.makeTranslation(x, -HAUT, z));
   }
-  scene.add(neons, reflets);
+  neons.frustumCulled = reflets.frustumCulled = false; scene.add(neons, reflets);
 }
 
 // ---------- Marquage au sol : de la géométrie, nette à toute distance ----------
@@ -81,13 +90,14 @@ const peint = (texte, h, coul, police, graisse) => {
   const t = toile(Math.ceil(200 * ratio), 200, (x, l) => { x.font = mesure.font; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = coul; x.fillText(texte, l / 2, 108); });
   return { geo: couche(new THREE.PlaneGeometry(h * ratio, h)), t, l: h * ratio };
 };
-for (const km of REPERES) {
+if (!droite) for (const km of REPERES) {
   const r = kmVersMetres(km);
   auSol(couche(new THREE.RingGeometry(r - 0.035, r + 0.035, 160, 1, 0, Math.PI)), basique({ color: BLEU }));
   const { geo, t } = peint(fmt(km) + ' km', 0.34 + r * 0.012, BLEU, ETROIT, 700);
   ALLEES.forEach((_, i) => { const q = surCercle(r + 0.36, axe(i)), o = auSol(geo, basique({ map: t })); o.position.set(q.x, 0.007, q.z); o.rotation.y = -axe(i); });
 }
-ALLEES.forEach((al, i) => {
+if (plan === 'eventail') auSol(couche(new THREE.RingGeometry(6.03, 6.1, 96, 1, 0, Math.PI)), basique({ color: BLEU }));
+if (plan === 'cercle') ALLEES.forEach((al, i) => {
   const debut = Math.PI - (i + 1) * OUVERTURE;
   auSol(couche(new THREE.RingGeometry(5, 6.1, 32, 1, debut + 0.004, OUVERTURE - 0.008)), basique({ color: al.couleur }));
   // Le nom suit la courbe du seuil
@@ -101,6 +111,31 @@ ALLEES.forEach((al, i) => {
   if (i) { const a = -Math.PI / 2 + i * OUVERTURE, m = surCercle(29, a), f = auSol(couche(new THREE.PlaneGeometry(0.03, 45.6)), basique({ color: BLEU, opacity: 0.25 })); f.position.set(m.x, 0.005, m.z); f.rotation.y = -a; }
 });
 { const { geo, t } = peint('Genève', 1.35, BLEU, TEXTE, 800), o = auSol(geo, basique({ map: t })); o.position.z = -2.9; }
+
+// Plan à l'échelle : l'avenue est une règle, une graduation par pas
+if (droite) {
+  const pasTotal = 19000 / LIGNE.kmParPas, M = new THREE.Matrix4(), S = new THREE.Vector3(), T = new THREE.Vector3(), Q = new THREE.Quaternion();
+  const traits = auSol(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), basique({ color: BLEU })); scene.remove(traits);
+  const regle = new THREE.InstancedMesh(traits.geometry, traits.material, (pasTotal + 1) * 2); regle.renderOrder = -2; regle.frustumCulled = false; scene.add(regle);
+  for (let i = 0; i <= pasTotal; i++) for (const s of [0, 1]) {
+    const entier = i % 25 === 0, l = entier ? LIGNE.avenue : i % 5 ? 0.2 : 0.42;
+    regle.setMatrixAt(i * 2 + s, M.compose(T.set((s ? 1 : -1) * ((entier ? LIGNE.avenue : LIGNE.avenue - 0.24) - l / 2), 0.006, -kmVersLigne(i * LIGNE.kmParPas)), Q, S.set(l, 1, entier ? 0.07 : i % 5 ? 0.025 : 0.045)));
+  }
+  // Tous les 100 km, une ligne fine traverse tout le magasin ; plus marquée tous les 500 km
+  const lignesM = new THREE.InstancedMesh(traits.geometry, basique({ color: BLEU, transparent: true, opacity: 0.3, depthWrite: false }), 190); lignesM.renderOrder = -2; lignesM.frustumCulled = false; scene.add(lignesM);
+  for (let i = 1; i <= 190; i++) lignesM.setMatrixAt(i - 1, M.compose(T.set(0, 0.004, -kmVersLigne(i * 100)), Q, S.set(LARG, 1, i % 5 ? 0.03 : 0.09)));
+  for (let km = 100; km <= 19000; km += km < 1000 ? 100 : 500) {
+    const a = peint(fmt(km) + ' km', 0.72, BLEU, ETROIT, 700), b = peint(fmt(km / LIGNE.kmParPas) + ' pas', 0.4, BLEU, ETROIT, 500), z = -kmVersLigne(km);
+    const o = auSol(a.geo, basique({ map: a.t })), q = auSol(b.geo, basique({ map: b.t })); o.position.z = z + 0.95; q.position.z = z + 0.38;
+  }
+  const milieu = -(LIGNE.depart + 380);
+  if (ensemble) for (const s of [-1, 1]) { const bande = auSol(couche(new THREE.PlaneGeometry(0.1, 760)), basique({ color: BLEU })); bande.position.set(s * (LIGNE.avenue - 0.14), 0.005, milieu); }
+  else ALLEES.forEach((al, i) => {
+    const { cote, bord } = colonne(i), bande = auSol(couche(new THREE.PlaneGeometry(0.16, 760)), basique({ color: al.couleur })); bande.position.set(cote * (bord - 0.14), 0.005, milieu);
+    const seuil = auSol(couche(new THREE.PlaneGeometry(LIGNE.meuble, 0.6)), basique({ map: toile(1280, 240, (x, l, h) => { x.fillStyle = al.couleur; x.fillRect(0, 0, l, h); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; ajuster(x, al.nom, l - 90, 150); x.fillText(al.nom, l / 2, h / 2 + 10); }) }));
+    seuil.position.set(cote * (bord + LIGNE.meuble / 2), 0.007, -3.75);
+  });
+}
 
 // ---------- Les meubles ----------
 const ETAGERES = [1.28, 0.98, 0.68, 0.38, 0.08];
@@ -164,9 +199,9 @@ for (const m of meubles) {
   piece('lettres', plan, basique({ map: LETTRES, transparent: true, alphaTest: 0.5 }), place(-W / 2 + 0.027, 0.78, FOND / 2 + 0.0135, 0.05, 1.56), m.reserve ? 0.5 : 1);
   piece('halo', new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), basique({ map: ombreT, transparent: true, depthWrite: false }), place(0, 0.012, 0.03, W * 1.55, 1, 1.5), 1, 0);
 
-  const pw = Math.min(3.4, W, 1.05 + m.r * 0.05), kms = m.produits.map(kmDe), a = kmCourt(Math.min(...kms)), b = kmCourt(Math.max(...kms));
-  const lieux = [...new Set(m.produits.map(p => p.provenance?.nom.split(', ').at(-1)))].join(', ');
-  enseigne(g, pw, pw * 0.3125, m.r > 18 ? 2.9 : 2.3, m.reserve ? panneau('Réserve : provenance inconnue', '? km', true) : panneau(lieux, a === b ? a : a.replace(/.km$/, '') + ' à ' + b), 1);
+  const pw = Math.min(3.4, W, 1.05 + m.r * 0.05), signales = m.panneau ?? m.produits, kms = signales.map(kmDe), a = kmCourt(Math.min(...kms)), b = kmCourt(Math.max(...kms));
+  const lieux = [...new Set(signales.map(p => p.provenance?.nom.split(', ').at(-1)))].join(', ');
+  if (m.panneau !== null) enseigne(g, pw, pw * 0.3125, m.r > 18 ? 2.9 : 2.3, m.reserve ? panneau('Réserve : provenance inconnue', '? km', true) : panneau(lieux, a === b ? a : a.replace(/.km$/, '') + ' à ' + b), 1);
 
   m.produits.forEach(p => {
     const rang = m.produits.filter(q => q.niveauSante === p.niveauSante), pas = (W - 0.12) / rang.length, w = pas - 0.04, cx = 0.03 + (rang.indexOf(p) - (rang.length - 1) / 2) * pas;
@@ -200,7 +235,7 @@ for (const l of Object.values(lots)) {
 }
 
 // ---------- La borne d'entrée ----------
-const BORNE = { x: -2.95, z: -1.62 };
+const BORNE = droite ? { x: -2.5, z: -2.3 } : { x: -2.95, z: -1.62 };
 {
   const g = new THREE.Group(); g.position.set(BORNE.x, 0, BORNE.z); g.rotation.y = Math.atan2(-BORNE.x, -BORNE.z); scene.add(g);
   const bloc = (l, h, p, c, y, z = 0, r = 0.5) => { const o = new THREE.Mesh(new THREE.BoxGeometry(l, h, p), mat(c, r)); o.position.set(0, y, z); g.add(o); return o; };
@@ -210,7 +245,10 @@ const BORNE = { x: -2.95, z: -1.62 };
   const ecran = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.63), basique({ map: toile(1140, 756, (x, l, h) => {
     x.fillStyle = '#fff'; x.fillRect(0, 0, l, h); x.fillStyle = BLEU; x.fillRect(0, 0, l, 205);
     x.fillStyle = '#fff'; x.fillRect(48, 48, l - 96, 110); x.fillStyle = '#17191d'; x.textBaseline = 'middle'; x.font = '700 66px ' + ETROIT; x.fillText('Chercher un produit', 80, 106);
-    ALLEES.forEach((al, i) => { x.fillStyle = al.couleur; x.beginPath(); x.moveTo(l / 2, h - 28); x.arc(l / 2, h - 28, 470, Math.PI + i * OUVERTURE + 0.012, Math.PI + (i + 1) * OUVERTURE - 0.012); x.fill(); });
+    if (ensemble) { x.fillStyle = BLEU; x.fillRect(60, 400, l - 120, 160); x.fillStyle = '#ffe26a'; x.beginPath(); x.arc(74, 480, 30, 0, 7); x.fill(); return; }
+    if (droite) { ALLEES.forEach((al, i) => { x.fillStyle = al.couleur; x.fillRect(60, 245 + i * 74 + (i > 2 ? 34 : 0), l - 120, 68); }); x.fillStyle = '#ffe26a'; x.beginPath(); x.arc(74, 481, 30, 0, 7); x.fill(); return; }
+    if (melange) { x.fillStyle = BLEU; x.beginPath(); x.arc(l / 2, h - 28, 470, Math.PI, 0); x.fill(); }
+    else ALLEES.forEach((al, i) => { x.fillStyle = al.couleur; x.beginPath(); x.moveTo(l / 2, h - 28); x.arc(l / 2, h - 28, 470, Math.PI + i * OUVERTURE + 0.012, Math.PI + (i + 1) * OUVERTURE - 0.012); x.fill(); });
     x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 5; for (const r of [170, 270, 370]) { x.beginPath(); x.arc(l / 2, h - 28, r, Math.PI, 0); x.stroke(); }
     x.fillStyle = '#ffe26a'; x.beginPath(); x.arc(l / 2, h - 34, 34, 0, 7); x.fill();
   }) })); ecran.position.z = 0.027; tete.add(ecran);
@@ -243,13 +281,13 @@ const LARGEUR = 0.8;
 /** Dessine le ruban au sol le long du chemin, puis une grande pointe. Renvoie la longueur restante. */
 function tracer(pts) {
   let l = pts;
-  for (let n = 0; n < 2 && l.length > 2; n++) l = [l[0], ...l.slice(0, -1).flatMap((a, i) => { const b = l[i + 1]; return [{ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 }]; }), l.at(-1)];
+  for (let n = 0; n < 2 && l.length > 2; n++) l = [l[0], ...l.slice(0, -1).flatMap((a, i) => { const b = l[i + 1]; const u = Math.min(0.25, 0.8 / (Math.hypot(b.x - a.x, b.z - a.z) || 1)), v = 1 - u; return [{ x: a.x * v + b.x * u, z: a.z * v + b.z * u }, { x: a.x * u + b.x * v, z: a.z * u + b.z * v }]; }), l.at(-1)];
   const cumul = [0]; for (let i = 1; i < l.length; i++) cumul.push(cumul[i - 1] + Math.hypot(l[i].x - l[i - 1].x, l[i].z - l[i - 1].z));
   const total = cumul.at(-1), en = d => { let i = 1; while (i < l.length - 1 && cumul[i] < d) i++; const u = (d - cumul[i - 1]) / Math.max(1e-6, cumul[i] - cumul[i - 1]); return { x: l[i - 1].x + (l[i].x - l[i - 1].x) * u, z: l[i - 1].z + (l[i].z - l[i - 1].z) * u }; };
-  const debut = Math.min(0.9, total * 0.4), fin = Math.max(debut + 0.05, total - 1.05), n = Math.max(2, Math.ceil((fin - debut) / 0.22)), P = [], U = [], I = [];
+  const debut = Math.min(0.9, total * 0.4), fin = Math.max(debut + 0.05, total - 1.05), vu = Math.min(fin, debut + 150), n = Math.max(2, Math.ceil((vu - debut) / 0.22)), P = [], U = [], I = [];
   const normale = d => { const a = en(Math.max(0, d - 0.12)), b = en(Math.min(total, d + 0.12)), k = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { x: -(b.z - a.z) / k, z: (b.x - a.x) / k }; };
   for (let i = 0; i <= n; i++) {
-    const d = debut + (fin - debut) * i / n, c = en(d), v = normale(d);
+    const d = debut + (vu - debut) * i / n, c = en(d), v = normale(d);
     for (const s of [-1, 1]) { P.push(c.x + v.x * s * LARGEUR / 2, 0, c.z + v.z * s * LARGEUR / 2); U.push((s + 1) / 2, (d - total) / LARGEUR); }
     if (i) { const k = i * 2; I.push(k - 2, k - 1, k, k - 1, k + 1, k); }
   }
@@ -260,14 +298,27 @@ function tracer(pts) {
   return { total, devant: en(Math.min(total, 2.5)) };
 }
 
-ALLEES.forEach((al, i) => {
+if (!melange) ALLEES.forEach((al, i) => {
   const t = toile(1280, 256, (x, l, h) => {
     x.fillStyle = al.couleur; x.fillRect(0, 0, l, h); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
     ajuster(x, al.nom, l - 90, 156); x.fillText(al.nom, l / 2, h / 2 + 10);
   });
+  if (droite) { // le nom de l'allée revient tous les 2 000 km, juste après l'entrée puis plus haut
+    const { cote, bord } = colonne(i);
+    for (let km = 0; km < 19000; km += 2000) { const g = new THREE.Group(); g.position.set(cote * (bord + 1.6), 0, -kmVersLigne(km) + 0.6); scene.add(g); enseigne(g, 3.1, 0.62, km ? 3.6 : 3.32, t, km ? 2 : 0); }
+    return;
+  }
   const g = new THREE.Group(), q = surCercle(7, axe(i)); g.position.set(q.x, 0, q.z); g.rotation.y = -axe(i); scene.add(g);
   enseigne(g, 3.3, 0.66, 3.35, t, 0);
 });
+// Au-dessus de l'avenue, un panneau jaune tous les 500 km traduit les kilomètres en pas
+if (droite) for (let km = 500; km <= 19000; km += 500) {
+  const g = new THREE.Group(); g.position.z = -kmVersLigne(km); scene.add(g);
+  enseigne(g, 2.3, 0.72, 3.5, toile(920, 288, (x, l, h) => {
+    x.fillStyle = '#ffe26a'; x.fillRect(0, 0, l, h); x.fillStyle = '#17191d'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = '700 158px ' + ETROIT; x.fillText(fmt(km) + ' km', l / 2, 104); x.font = '500 84px ' + ETROIT; x.fillText(fmt(km / LIGNE.kmParPas) + ' pas', l / 2, 226);
+  }), 1);
+}
 scene.updateMatrixWorld();
 
 /** Les panneaux ne se recouvrent jamais à l'écran : le plus proche gagne, les autres s'effacent. */
@@ -295,8 +346,8 @@ function fondreEnseignes(dt) {
   }
 }
 
-const joueur = { x: 0, z: 0, yaw: 0.72, pitch: -0.03, marche: 0 };
-const profondeur = () => Math.hypot(joueur.x, joueur.z);
+const joueur = { x: 0, z: 0, yaw: droite ? 0 : melange ? 0.35 : 0.72, pitch: -0.03, marche: 0 };
+const profondeur = () => droite ? Math.max(0, -joueur.z) : Math.hypot(joueur.x, joueur.z);
 
 // ---------- Fiche ----------
 const el = (t, texte, cls) => { const e = document.createElement(t); if (texte) e.textContent = texte; if (cls) e.className = cls; return e; };
@@ -322,8 +373,8 @@ function ouvrir(p) {
   if (autre) {
     const ma = meubleDe.get(autre.id), bas = el('div', '', 'plus-pres'), pres = rayonDe(autre) < rayonDe(p);
     bas.append(el('p', pres
-      ? autre.nom + ' de ' + autre.provenance.nom.split(',')[0] + ' : à ' + fmt(rayonDe(autre)) + ' m de l\'entrée. Vous êtes allé·e jusqu\'à ' + fmt(rayonDe(p)) + NBSP + 'm.'
-      : 'Les mêmes existent aussi en version ' + autre.provenance.nom + ', ' + fmt(rayonDe(autre) - rayonDe(p)) + ' m plus loin.'));
+      ? autre.nom + ' de ' + autre.provenance.nom.split(',')[0] + ' : à ' + depuisEntree(rayonDe(autre)) + ' de l\'entrée. Vous êtes allé·e jusqu\'à ' + depuisEntree(rayonDe(p)) + '.'
+      : 'Les mêmes existent aussi en version ' + autre.provenance.nom + ', ' + longueur(rayonDe(autre) - rayonDe(p)) + ' plus loin.'));
     const b = el('button', pres ? 'Me montrer, je fais demi-tour' : 'Me montrer où');
     b.onclick = () => guider(autre);
     bas.append(b); fiche.append(bas);
@@ -371,11 +422,23 @@ for (const [id, touche] of [['#avancer', 'KeyW'], ['#reculer', 'KeyS']]) {
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, stop);
   b.addEventListener('contextmenu', e => e.preventDefault());
 }
+const REGLAGES = [
+  [droite ? (melange ? 'Voir en éventail' : 'Voir en demi-cercle') : 'Voir à l\'échelle', droite ? (melange ? 'eventail' : 'cercle') : (melange ? 'ensemble' : 'ligne')],
+  [melange ? 'Remettre les catégories' : 'Enlever les catégories', melange ? (droite ? 'ligne' : 'cercle') : (droite ? 'ensemble' : 'eventail')],
+];
+for (const zone of document.querySelectorAll('.plans')) for (const [texte, vers] of REGLAGES) {
+  const b = el('button', texte); b.type = 'button'; b.onclick = () => { location.search = vers === 'cercle' ? '' : '?plan=' + vers; }; zone.append(b);
+}
+if (plan === 'eventail') $('#intro p').textContent = 'Tous les produits s\'ouvrent en éventail autour de vous. Plus vous avancez, plus ils viennent de loin. Les pommes de Genève sont à ' + longueur(meubleDe.get('pomme-ge').r) + '. Pour les bananes, il va falloir marcher.';
+if (droite) {
+  const pasDe = id => depuisEntree(rayonDe(parId.get(id))), banane = produits.filter(p => p.nom === 'Bananes').sort((a, b) => kmDe(a) - kmDe(b))[0];
+  $('#intro p').textContent = 'Ici, les distances sont à l\'échelle : un pas vaut ' + LIGNE.kmParPas + ' km. Les pommes de Genève sont à ' + pasDe('pomme-ge') + ', les bananes à ' + pasDe(banane.id) + ', tout droit. Comptez environ ' + Math.round((rayonDe(banane) - LIGNE.depart) / 2.2 / 60) + ' minutes de marche.';
+}
 $('#entrer').disabled = false; $('#entrer').textContent = 'Entrer dans le magasin';
 $('#entrer').onclick = () => { actif = true; $('#intro').hidden = true; $('#hud').hidden = false; $('#entrer').blur(); };
 
 function bloque(x, z) {
-  if (Math.abs(x) > COTE / 2 - 0.5 || z < 0.5 - COTE / 2 || z > ENTREE - 0.5) return true;
+  if (Math.abs(x) > LARG / 2 - 0.5 || z < ZFOND + 0.5 || z > ENTREE - 0.5) return true;
   if (Math.hypot(x - BORNE.x, z - BORNE.z) < 0.72) return true;
   return meubles.some(m => {
     const g = m.groupe, dx = x - g.position.x, dz = z - g.position.z, c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y);
@@ -404,10 +467,10 @@ function avancer(dt, t) {
     joueur.marche += Math.hypot(joueur.x - x0, joueur.z - z0);
   }
   if (joueur.marche > 10) $('#aide').classList.add('su');
-  const km = metresVersKm(profondeur());
-  $('#km').textContent = profondeur() > RAYON_RESERVE - 2.5 ? 'Bout du monde' : km < 5 ? 'Genève' : kmTexte(km);
-  $('#marche').textContent = km < 5 ? 'Vous êtes à l\'entrée du magasin' : fmt(joueur.marche) + ' m marchés depuis l\'arrivée';
-  if (!dit && km > 6000) { dit = true; $('#message').textContent = 'Les pommes de Genève sont à ' + fmt(distanceA(meubleDe.get('pomme-ge'))) + NBSP + 'm d\'ici.'; $('#message').classList.add('visible'); finMessage = t + 5; }
+  const km = (droite ? ligneVersKm : metresVersKm)(profondeur());
+  $('#km').textContent = profondeur() > BOUT - 2.5 ? 'Bout du monde' : km < 5 ? 'Genève' : kmTexte(km);
+  $('#marche').textContent = km < 5 ? 'Vous êtes à l\'entrée du magasin' : droite ? longueur(km / LIGNE.kmParMetre) + ' depuis Genève, 1 pas = ' + LIGNE.kmParPas + NBSP + 'km' : fmt(joueur.marche) + ' m marchés depuis l\'arrivée';
+  if (!dit && km > 6000) { dit = true; $('#message').textContent = 'Les pommes de Genève sont à ' + longueur(distanceA(meubleDe.get('pomme-ge'))) + ' d\'ici.'; $('#message').classList.add('visible'); finMessage = t + 5; }
   if (finMessage && t > finMessage) { $('#message').classList.remove('visible'); finMessage = 0; }
   suivre(t);
 }
@@ -416,7 +479,7 @@ let grille = null, guide = null;
 function annoncer(texte, t, duree = 5) { $('#message').textContent = texte; $('#message').classList.add('visible'); finMessage = t + duree; }
 function arreterGuide() { guide = null; ruban.visible = pointe.visible = reperes.visible = false; $('#guide').hidden = true; }
 function guider(p) {
-  grille ??= creerGrille(bloque, { x0: -COTE / 2, x1: COTE / 2, z0: -COTE / 2, z1: ENTREE });
+  grille ??= creerGrille(bloque, { x0: -LARG / 2, x1: LARG / 2, z0: ZFOND, z1: ENTREE });
   const place = placeDe.get(p.id); guide = { p, place, x: Infinity, z: Infinity, arrive: 0 };
   fermer(); if (consoleEl.open) consoleEl.close();
   reperes.position.set(place.rayon.x, 0, place.rayon.z); reperes.visible = true;
@@ -424,9 +487,17 @@ function guider(p) {
   recalculer(); if (guide?.devant) regarder = guide.devant;
 }
 function recalculer() {
-  const pts = grille(joueur, guide.place.devant); if (!pts) return arreterGuide();
+  // Tant qu'on suit le trajet connu, on le raccourcit ; on n'en cherche un autre que si on s'écarte
+  let pts = guide.pts;
+  if (pts) {
+    while (pts.length > 2 && Math.hypot(pts[1].x - joueur.x, pts[1].z - joueur.z) < 0.5) pts.splice(0, 1);
+    const [a, b] = pts, dx = b.x - a.x, dz = b.z - a.z, n = Math.hypot(dx, dz) || 1, ecart = Math.abs((joueur.x - a.x) * dz - (joueur.z - a.z) * dx) / n, le = ((joueur.x - a.x) * dx + (joueur.z - a.z) * dz) / n;
+    if (ecart > 0.45 || le < -0.5 || le > n) pts = null;
+  }
+  pts ??= grille(joueur, guide.place.devant); if (!pts) return arreterGuide();
+  guide.pts = pts; pts = [{ x: joueur.x, z: joueur.z }, ...pts.slice(1)];
   guide.x = joueur.x; guide.z = joueur.z; Object.assign(guide, tracer(pts)); ruban.visible = pointe.visible = true;
-  $('#guide-reste').textContent = fmt(Math.max(1, guide.total)) + NBSP + 'm';
+  $('#guide-reste').textContent = longueur(guide.total);
 }
 function suivre(t) {
   if (!guide) return;
@@ -445,17 +516,32 @@ $('#guide-stop').onclick = arreterGuide;
 // ---------- Console : plan et recherche ----------
 const NS = 'http://www.w3.org/2000/svg', svg = (n, a, parent) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); parent?.append(e); return e; };
 const carte = $('#carte'), points = new Map(), lignes = new Map();
-ALLEES.forEach((al, i) => {
+// À l'échelle, le plan se lit de gauche (Genève) à droite (le bout du monde)
+const surCarte = q => droite ? { x: -54 + -q.z * 0.137, z: -27 + q.x * 1.45 } : { x: q.x, z: q.z };
+const choisirAllee = al => { champ.value = al.nom; filtrer(); champ.focus(); };
+if (droite) {
+  carte.setAttribute('aria-label', 'Plan du magasin à l\'échelle : Genève à gauche, les produits le long d\'une avenue droite');
+  if (ensemble) svg('rect', { x: -54, y: -48, width: 108, height: 42, fill: BLEU }, carte);
+  else ALLEES.forEach((al, i) => {
+    const { cote, bord } = colonne(i), y = -27 + Math.min(cote * bord, cote * (bord + 4.2)) * 1.45;
+    const part = svg('rect', { x: -54, y, width: 108, height: 4.2 * 1.45, fill: al.couleur, class: 'part' }, carte); part.addEventListener('click', () => choisirAllee(al)); svg('title', {}, part).textContent = al.nom;
+    svg('text', { x: 46, y: y + 4.1, class: 'nom-allee', style: 'text-anchor:end;pointer-events:none', fill: '#fff' }, carte).textContent = al.nom;
+  });
+  for (const km of [1000, 5000, 10000, 15000]) { const x = surCarte({ x: 0, z: -kmVersLigne(km) }).x; svg('path', { d: 'M' + x + ' -48V-6', class: 'cercle' }, carte); svg('text', { x, y: -2, class: 'km-carte' }, carte).textContent = fmt(km) + ' km'; }
+} else if (melange) {
+  carte.setAttribute('aria-label', 'Plan du magasin en éventail, Genève au centre');
+  svg('path', { d: 'M-53 0A53 53 0 0 1 53 0Z', fill: BLEU }, carte);
+} else ALLEES.forEach((al, i) => {
   const a0 = -Math.PI / 2 + i * OUVERTURE, a = surCercle(53, a0), b = surCercle(53, a0 + OUVERTURE);
   const part = svg('path', { d: 'M0 0L' + a.x + ' ' + a.z + 'A53 53 0 0 1 ' + b.x + ' ' + b.z + 'Z', fill: al.couleur, class: 'part' }, carte);
-  part.addEventListener('click', () => { champ.value = al.nom; filtrer(); champ.focus(); }); svg('title', {}, part).textContent = al.nom;
+  part.addEventListener('click', () => choisirAllee(al)); svg('title', {}, part).textContent = al.nom;
   const c = surCercle(54.4, a0), d = surCercle(54.4, a0 + OUVERTURE); svg('path', { id: 'arc' + i, d: 'M' + c.x + ' ' + c.z + 'A54.4 54.4 0 0 1 ' + d.x + ' ' + d.z, fill: 'none' }, carte);
   const nom = svg('textPath', { href: '#arc' + i, startOffset: '50%' }, svg('text', { class: 'nom-allee', fill: al.couleur }, carte)); nom.textContent = al.nom;
 });
-for (const km of [1000, 5000, 10000]) { const r = kmVersMetres(km); svg('path', { d: 'M' + -r + ' 0A' + r + ' ' + r + ' 0 0 1 ' + r + ' 0', class: 'cercle' }, carte); svg('text', { x: r, y: 3.2, class: 'km-carte' }, carte).textContent = fmt(km) + (km === 10000 ? ' km' : ''); }
-for (const m of meubles) svg('rect', { x: -m.largeur / 2, y: -0.45, width: m.largeur, height: 0.9, class: 'meuble', transform: 'translate(' + m.x + ' ' + m.z + ') rotate(' + -m.rot * 180 / Math.PI + ')' }, carte);
+if (!droite) for (const km of [1000, 5000, 10000]) { const r = kmVersMetres(km); svg('path', { d: 'M' + -r + ' 0A' + r + ' ' + r + ' 0 0 1 ' + r + ' 0', class: 'cercle' }, carte); svg('text', { x: r, y: 3.2, class: 'km-carte' }, carte).textContent = fmt(km) + (km === 10000 ? ' km' : ''); }
+if (!droite) for (const m of meubles) svg('rect', { x: -m.largeur / 2, y: -0.45, width: m.largeur, height: 0.9, class: 'meuble', transform: 'translate(' + m.x + ' ' + m.z + ') rotate(' + -m.rot * 180 / Math.PI + ')' }, carte);
 for (const p of produits) {
-  const q = placeDe.get(p.id).rayon, c = svg('circle', { cx: q.x, cy: q.z, r: 1.1, class: 'point' }, carte);
+  const q = surCarte(placeDe.get(p.id).rayon), c = svg('circle', { cx: q.x, cy: q.z, r: droite ? 0.8 : 1.1, class: 'point' }, carte);
   c.addEventListener('click', () => guider(p)); svg('title', {}, c).textContent = p.nom + ', ' + kmTexte(kmDe(p)); points.set(p.id, c);
 }
 const moi = svg('g', { class: 'moi' }, carte); svg('path', { d: 'M0 -3.4L2.3 2.4L0 1.2L-2.3 2.4Z' }, moi);
@@ -486,7 +572,7 @@ $('#recherche').addEventListener('submit', e => { e.preventDefault(); if (champ.
 function ouvrirConsole() {
   if (!actif || consoleEl.open) return;
   touches.clear(); glisse = null; fermer(); bulle.hidden = true; champ.value = ''; parNom.forEach(p => liste.append(lignes.get(p.id))); filtrer();
-  moi.setAttribute('transform', 'translate(' + joueur.x + ' ' + joueur.z + ') rotate(' + -joueur.yaw * 180 / Math.PI + ')'); carte.append(moi);
+  const ici = surCarte(joueur); moi.setAttribute('transform', 'translate(' + ici.x + ' ' + ici.z + ') rotate(' + ((droite ? 90 : 0) - joueur.yaw * 180 / Math.PI) + ')'); carte.append(moi);
   consoleEl.showModal(); champ.focus();
 }
 $('#ouvrir-plan').onclick = ouvrirConsole; $('#fermer-console').onclick = () => consoleEl.close();
@@ -500,9 +586,9 @@ renderer.setAnimationLoop(now => {
   const dt = Math.min(0.05, Math.max(0, (now - avant) / 1000)); avant = now;
   if (actif) avancer(dt, now / 1000);
   // Le pas se sent : un léger balancement au rythme de la marche
-  const pasY = reduit ? 0 : Math.sin(joueur.marche * 4.4) * 0.016;
+  const pasY = reduit ? 0 : Math.sin(joueur.marche * (droite ? 2 * Math.PI / LIGNE.pas : 4.4)) * 0.016;
   camera.position.set(joueur.x, OEIL + pasY, joueur.z); camera.rotation.set(joueur.pitch, joueur.yaw, 0);
   camera.updateMatrixWorld(); if (image++ % 4 === 0) trierEnseignes(); fondreEnseignes(dt);
   renderer.render(scene, camera);
 });
-if (import.meta.env.DEV) window.__magasin = { guider, placeDe, chemin: (a, b) => (grille ??= creerGrille(bloque, { x0: -COTE / 2, x1: COTE / 2, z0: -COTE / 2, z1: ENTREE }))(a, b), etat: () => guide, joueur, meubleDe, ouvrir, produits, renderer };
+if (import.meta.env.DEV) window.__magasin = { guider, placeDe, chemin: (a, b) => (grille ??= creerGrille(bloque, { x0: -LARG / 2, x1: LARG / 2, z0: ZFOND, z1: ENTREE }))(a, b), etat: () => guide, joueur, meubleDe, ouvrir, produits, renderer };

@@ -30,7 +30,7 @@ export function creerGrille(bloque, { x0, x1, z0, z1 }) {
   return function chemin(de, vers) {
     const s = proche(de.x, de.z), t = proche(vers.x, vers.z); if (s < 0 || t < 0) return null;
     const g = new Float32Array(ok.length).fill(Infinity), d = new Int32Array(ok.length).fill(-1), tas = [[0, s]]; g[s] = 0;
-    const h = k => Math.hypot(k % nx - t % nx, Math.floor(k / nx) - Math.floor(t / nx));
+    const h = k => { const a = Math.abs(k % nx - t % nx), b = Math.abs(Math.floor(k / nx) - Math.floor(t / nx)); return Math.max(a, b) + 0.41421 * Math.min(a, b); };
     const monter = e => { let i = tas.push(e) - 1; while (i) { const p = (i - 1) >> 1; if (tas[p][0] <= e[0]) break; tas[i] = tas[p]; i = p; } tas[i] = e; };
     const sortir = () => { const r = tas[0], e = tas.pop(); if (tas.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= tas.length) break; if (c + 1 < tas.length && tas[c + 1][0] < tas[c][0]) c++; if (tas[c][0] >= e[0]) break; tas[i] = tas[c]; i = c; } tas[i] = e; } return r; };
     while (tas.length) {

@@ -36,8 +36,20 @@ _Avoid_: accueil
 La console placée près du **Centre**, avec le plan et la recherche. Choisir un **Produit** y lance le guidage par la flèche au sol.
 _Avoid_: kiosque, totem
 
+**Plan à l'échelle**:
+La variante du magasin où les produits suivent une avenue droite et où un **Pas** vaut toujours 20 km. Il existe avec ou sans **Allées**. L'autre plan, en demi-cercle, resserre les grandes distances.
+_Avoid_: mode linéaire, vue ligne
+
+**Éventail**:
+Le demi-cercle sans **Allées** : les **Produits** d'une même **Distance** forment un arc autour du **Centre**.
+_Avoid_: rayons, amphithéâtre
+
+**Pas**:
+L'unité de marche du **Plan à l'échelle** : 80 cm, qui représentent 20 km.
+_Avoid_: mètre, foulée
+
 **Allée**:
-Une part de 30° du demi-cercle, réservée à un type de **Produits**. On y avance du plus proche au plus lointain.
+Une part de 30° du demi-cercle, ou une colonne du **Plan à l'échelle**, réservée à un type de **Produits**. On y avance du plus proche au plus lointain.
 _Avoid_: rayon, secteur
 
 **Réserve**:

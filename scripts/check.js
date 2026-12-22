@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { ALLEES, calculerPlan, parNiveau, distanceKm, kmVersMetres, metresVersKm } from '../src/plan.js';
+import { ALLEES, LIGNE, calculerLigne, calculerEnsemble, calculerEventail, ligneVersKm, kmVersLigne, calculerPlan, parNiveau, distanceKm, kmVersMetres, metresVersKm } from '../src/plan.js';
 const produits = JSON.parse(readFileSync(new URL('../src/produits.json', import.meta.url)));
 const ids = new Map(produits.map(p => [p.id, p]));
 assert.equal(ids.size, produits.length, 'identifiants uniques');
@@ -32,4 +32,19 @@ console.log('écart max à la distance exacte : ' + Math.max(...meubles.flatMap(
 const suite = meubles.flatMap(m => meubles.filter(o => o !== m && o.allee === m.allee && o.cote === m.cote && o.r >= m.r).map(o => o.r - m.r));
 console.log('passage minimal entre meubles : ' + (Math.min(...suite) - 0.5).toFixed(2) + ' m');
 console.log(produits.length + ' produits, ' + produits.filter(p => p.source === 'off').length + ' sourcés, ' + produits.filter(p => p.paire).length / 2 + ' paires');
+// Plan à l'échelle
+assert.equal(LIGNE.pas * LIGNE.kmParMetre, LIGNE.kmParPas, '1 pas = 20 km');
+assert.ok(Math.abs(ligneVersKm(kmVersLigne(9500)) - 9500) < 1e-6);
+for (const [nom, calculer] of [['avec catégories', calculerLigne], ['ensemble', calculerEnsemble], ['éventail', calculerEventail]]) {
+  const droit = calculer(produits);
+  assert.equal(new Set(droit.meubles.flatMap(m => m.produits)).size, produits.length, nom + ' : chaque produit est placé');
+  assert.equal(droit.meubles.flatMap(m => m.produits).length, produits.length, nom + ' : une seule fois');
+  for (let i = 0; i < droit.meubles.length; i++) for (let j = 0; j < i; j++) {
+    const [a, b] = [droit.meubles[i], droit.meubles[j]];
+    assert.ok(separes(coins(a, a), coins(b, b)), nom + ' : ' + a.produits[0].id + ' / ' + b.produits[0].id);
+  }
+  const ecart = Math.max(...droit.meubles.flatMap(m => m.produits.map(p => Math.abs(droit.infos.get(p.id).r - m.r))));
+  console.log(nom + ' : ' + droit.meubles.length + ' meubles, écart max ' + ecart.toFixed(2) + ' m');
+  assert.ok(ecart < 2 * LIGNE.pas, nom + ' : un meuble à plus de 1,6 m de sa distance');
+}
 console.log('OK');

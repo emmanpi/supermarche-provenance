@@ -23,6 +23,13 @@ C'est l'**ingrédient principal** qui compte, pas le lieu de fabrication : un ch
 
 ![Une allée : les distances au sol et sur les panneaux](docs/images/allee.jpg)
 
+## Quatre plans
+
+- **En demi-cercle** : le plan par défaut. Les grandes distances y sont resserrées pour que tout reste proche.
+- **En éventail** : le demi-cercle sans catégories. Chaque distance forme un arc de produits autour de vous (`?plan=eventail`).
+- **À l'échelle** : une avenue droite où **1 pas = 20 km**. Avec un pas de 80 cm, c'est du 1:25'000, comme les cartes de randonnée suisses. Les pommes de Genève sont à 1 pas, les bananes à 487. On y accède par le bouton « Voir à l'échelle » ou en ajoutant `?plan=ligne` à l'adresse.
+- **À l'échelle, sans catégories** : la même avenue, mais tous les produits d'une même distance sont serrés ensemble. Il ne reste que les vides de la distance (`?plan=ensemble`).
+
 ## Se promener
 
 | Action | Commande |
@@ -69,7 +76,7 @@ Le magasin contient **179 produits** :
 
 - Elle est mesurée **à vol d'oiseau** depuis la région si elle est connue, sinon depuis le centre du pays. Un produit simplement « suisse » est donc à 170 km.
 - Si un produit a plusieurs pays d'origine, c'est le plus lointain qui compte.
-- L'échelle est resserrée (racine carrée) pour que le magasin reste praticable : deux fois plus loin dans le monde n'est pas deux fois plus loin à pied.
+- En demi-cercle, l'échelle est resserrée (racine carrée) pour que le magasin reste praticable : deux fois plus loin dans le monde n'est pas deux fois plus loin à pied.
 - **Proche ne veut pas dire écologique.** Le magasin montre une provenance, pas un bilan carbone.
 
 ## Dans le dépôt

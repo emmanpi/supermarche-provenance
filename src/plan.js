@@ -70,3 +70,90 @@ export function calculerPlan(produits) {
   }
   return { meubles, infos };
 }
+
+// ---------- Plan à l'échelle : une avenue droite, 1 pas = 20 km ----------
+// Un pas de 80 cm pour 20 km, soit 1:25'000, l'échelle des cartes de randonnée suisses.
+export const LIGNE = { depart: 5, kmParMetre: 25, pas: 0.8, kmParPas: 20, avenue: 1.5, colonne: 4.4, meuble: 3.2, reserve: 777 };
+const ESPACE = 2;                  // m entre deux meubles d'une même colonne, et profondeur max regroupée
+export const kmVersLigne = km => LIGNE.depart + km / LIGNE.kmParMetre;
+export const ligneVersKm = m => Math.max(0, (m - LIGNE.depart) * LIGNE.kmParMetre);
+/** Côté (-1 gauche, 1 droite) et bord intérieur de la colonne d'une allée. */
+export const colonne = i => { const k = i < 3 ? 2 - i : i - 3; return { cote: i < 3 ? -1 : 1, bord: LIGNE.avenue + k * LIGNE.colonne }; };
+
+export function calculerLigne(produits) {
+  const infos = new Map(produits.map(p => {
+    const km = p.provenance ? distanceKm(p.provenance) : null;
+    return [p.id, { km, r: km === null ? LIGNE.reserve : kmVersLigne(km) }];
+  }));
+  const r = p => infos.get(p.id).r, meubles = [];
+  ALLEES.forEach((al, allee) => {
+    const suite = [];
+    for (const p of produits.filter(q => q.provenance && q.categorie === al.nom).sort((a, b) => r(a) - r(b))) {
+      if (suite.length && r(p) - r(suite.at(-1).produits[0]) <= ESPACE) suite.at(-1).produits.push(p);
+      else suite.push({ produits: [p], allee });
+    }
+    const { cote, bord } = colonne(allee); let precedent = -Infinity;
+    for (const m of suite) {
+      m.r = precedent = Math.max(precedent + ESPACE, m.produits.reduce((s, p) => s + r(p), 0) / m.produits.length);
+      m.largeur = Math.min(LIGNE.meuble, 1.5 + (parNiveau(m) - 1) * 0.45);
+      Object.assign(m, { x: cote * (bord + m.largeur / 2), z: -m.r, rot: 0 });
+    }
+    meubles.push(...suite);
+  });
+  const inconnus = produits.filter(p => !p.provenance);
+  if (inconnus.length) meubles.push({ produits: inconnus, allee: ALLEES.findIndex(a => a.nom === inconnus[0].categorie), r: LIGNE.reserve, largeur: 3.4, reserve: true, x: 0, z: -LIGNE.reserve, rot: 0 });
+  return { meubles, infos };
+}
+
+/** Même échelle, sans catégories : à chaque distance, une seule rangée de meubles collés les uns aux autres. */
+export function calculerEnsemble(produits) {
+  const { infos, meubles: avec } = calculerLigne(produits), r = p => infos.get(p.id).r, rangees = [], meubles = [];
+  const ordre = p => ALLEES.findIndex(a => a.nom === p.categorie);
+  for (const p of produits.filter(q => q.provenance).sort((a, b) => r(a) - r(b))) {
+    if (rangees.length && r(p) - r(rangees.at(-1)[0]) <= ESPACE) rangees.at(-1).push(p); else rangees.push([p]);
+  }
+  let precedent = -Infinity, cote = 1;
+  for (const rangee of rangees) {
+    const pos = precedent = Math.max(precedent + ESPACE, rangee.reduce((s, p) => s + r(p), 0) / rangee.length);
+    const n = Math.ceil(parNiveau({ produits: rangee }) / 6), lot = Array.from({ length: n }, () => ({ produits: [], allee: 0, r: pos, z: -pos, rot: 0, panneau: null }));
+    for (const niveau of 'ABCDE') {
+      const l = rangee.filter(p => p.niveauSante === niveau).sort((a, b) => ordre(a) - ordre(b));
+      l.forEach((p, i) => lot[Math.floor((i + 0.5) * n / l.length)].produits.push(p));
+    }
+    const bords = { '-1': LIGNE.avenue, 1: LIGNE.avenue }, premier = {};
+    for (const m of lot.filter(q => q.produits.length)) {
+      m.largeur = Math.min(LIGNE.meuble, 1.1 + (parNiveau(m) - 1) * 0.45);
+      m.x = cote * (bords[cote] + m.largeur / 2); bords[cote] += m.largeur + 0.01;
+      // Un seul panneau par côté, pour tous les meubles collés
+      (premier[cote] ??= m).panneau = [...(premier[cote].panneau ?? []), ...m.produits];
+      meubles.push(m); cote = -cote;
+    }
+  }
+  meubles.push(...avec.filter(m => m.reserve));
+  return { meubles, infos };
+}
+
+/** Demi-cercle sans catégories : à chaque distance, un arc de meubles ouvert sur 180°, comme un éventail. */
+export function calculerEventail(produits) {
+  const { infos, meubles: avec } = calculerPlan(produits), r = p => infos.get(p.id).r, arcs = [], meubles = [];
+  for (const p of produits.filter(q => q.provenance).sort((a, b) => r(a) - r(b))) {
+    if (arcs.length && r(p) - r(arcs.at(-1)[0]) <= ESPACE) arcs.at(-1).push(p); else arcs.push([p]);
+  }
+  let precedent = -Infinity;
+  arcs.forEach((arc, rang) => {
+    const pos = precedent = Math.max(precedent + ESPACE, arc.reduce((s, p) => s + r(p), 0) / arc.length);
+    // Au moins 1,2 m de passage entre deux meubles d'un même arc
+    const n = Math.min(Math.ceil(arc.length / 3), Math.floor(Math.PI * pos / (2.9 + 1.2))), lot = Array.from({ length: n }, () => ({ produits: [], allee: 0, r: pos }));
+    const poids = (m, p) => m.produits.filter(q => q.niveauSante === p.niveauSante).length * 100 + m.produits.length;
+    for (const p of [...arc].sort((a, b) => a.niveauSante.localeCompare(b.niveauSante))) lot.reduce((a, b) => poids(b, p) < poids(a, p) ? b : a).produits.push(p);
+    // Un arc court est décalé d'un rang à l'autre (nombre d'or), pour que l'éventail se remplisse partout
+    const phase = n < 4 ? (rang * 0.618) % 1 : rang % 2 ? 0.62 : 0.38;
+    lot.forEach((m, i) => {
+      const a = (-0.5 + (i + phase) / n) * (Math.PI - 0.3);
+      m.largeur = Math.min(2.9, 1.3 + (pos - VIDE_CENTRE) / PROFONDEUR * 1.2 + (parNiveau(m) - 1) * 0.5);
+      Object.assign(m, surCercle(pos, a), { rot: -a }); meubles.push(m);
+    });
+  });
+  for (const m of avec.filter(q => q.reserve)) meubles.push({ ...m, x: 0, z: -RAYON_RESERVE, rot: 0 });
+  return { meubles, infos };
+}
