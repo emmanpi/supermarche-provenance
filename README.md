@@ -4,6 +4,8 @@
 
 Un supermarché virtuel, vu depuis Genève, où la place de chaque produit dépend de la distance d'où il vient. Les pommes de Genève sont devant vous, les bananes d'Équateur à 35 mètres de marche.
 
+**[Entrer dans le magasin](https://emmanpi.github.io/supermarche-provenance/)** (de préférence sur ordinateur)
+
 ![L'entrée du magasin : la borne de recherche et la flèche bleue qui mène aux bananes](docs/images/fleche.jpg)
 
 Le projet veut sensibiliser à l'achat local en faisant sentir la distance avec les jambes. Il sert aussi de maquette pour une éventuelle installation artistique.
