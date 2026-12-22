@@ -346,7 +346,7 @@ function fondreEnseignes(dt) {
   }
 }
 
-const joueur = { x: 0, z: 0, yaw: droite ? 0 : melange ? 0.35 : 0.72, pitch: -0.03, marche: 0 };
+const joueur = { x: 0, z: 0, yaw: droite ? 0 : melange ? 0.2 : 0.72, pitch: -0.03, marche: 0 };
 const profondeur = () => droite ? Math.max(0, -joueur.z) : Math.hypot(joueur.x, joueur.z);
 
 // ---------- Fiche ----------
