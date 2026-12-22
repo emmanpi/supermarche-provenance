@@ -65,11 +65,11 @@ Ouvrez ensuite l'adresse affichée dans le terminal.
 
 ## Les données
 
-Le magasin contient **179 produits** :
+Le magasin contient **197 produits** :
 
-- **174** viennent d'[Open Food Facts](https://world.openfoodfacts.org), une base ouverte remplie par des bénévoles. Elle peut contenir des erreurs.
+- **192** viennent d'[Open Food Facts](https://world.openfoodfacts.org), une base ouverte remplie par des bénévoles. Elle peut contenir des erreurs.
 - **5 produits genevois sont inventés**, en attendant de vrais relevés en magasin. Ils portent `"source": "provisoire"` dans les données.
-- **145** ont un Nutri-Score. Les autres suivent un classement maison, signalé comme tel.
+- **163** ont un Nutri-Score. Les autres suivent un classement maison, signalé comme tel.
 - **42 paires** permettent de comparer un même produit venu de deux endroits.
 
 ### Ce que la distance dit, et ne dit pas
