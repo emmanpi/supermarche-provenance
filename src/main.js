@@ -15,7 +15,7 @@ const $ = s => document.querySelector(s);
 const parId = new Map(produits.map(p => [p.id, p]));
 // Deux réglages : la forme (demi-cercle ou avenue à l'échelle) et les catégories (avec ou sans)
 const PLANS = { cercle: calculerPlan, eventail: calculerEventail, ligne: calculerLigne, ensemble: calculerEnsemble };
-const demande = new URLSearchParams(location.search).get('plan'), plan = Object.hasOwn(PLANS, demande ?? '') ? demande : 'cercle';
+const demande = new URLSearchParams(location.search).get('plan'), plan = Object.hasOwn(PLANS, demande ?? '') ? demande : 'eventail';
 const droite = plan === 'ligne' || plan === 'ensemble', melange = plan === 'eventail' || plan === 'ensemble', ensemble = droite && melange;
 const { meubles, infos } = PLANS[plan](produits);
 const kmDe = p => infos.get(p.id).km, rayonDe = p => infos.get(p.id).r;
@@ -427,7 +427,7 @@ const REGLAGES = [
   [melange ? 'Remettre les catégories' : 'Enlever les catégories', melange ? (droite ? 'ligne' : 'cercle') : (droite ? 'ensemble' : 'eventail')],
 ];
 for (const zone of document.querySelectorAll('.plans')) for (const [texte, vers] of REGLAGES) {
-  const b = el('button', texte); b.type = 'button'; b.onclick = () => { location.search = vers === 'cercle' ? '' : '?plan=' + vers; }; zone.append(b);
+  const b = el('button', texte); b.type = 'button'; b.onclick = () => { location.search = vers === 'eventail' ? '' : '?plan=' + vers; }; zone.append(b);
 }
 if (plan === 'eventail') $('#intro p').textContent = 'Tous les produits s\'ouvrent en éventail autour de vous. Plus vous avancez, plus ils viennent de loin. Les pommes de Genève sont à ' + longueur(meubleDe.get('pomme-ge').r) + '. Pour les bananes, il va falloir marcher.';
 if (droite) {

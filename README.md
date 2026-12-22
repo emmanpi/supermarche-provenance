@@ -25,8 +25,8 @@ C'est l'**ingrédient principal** qui compte, pas le lieu de fabrication : un ch
 
 ## Quatre plans
 
-- **En demi-cercle** : le plan par défaut. Les grandes distances y sont resserrées pour que tout reste proche.
-- **En éventail** : le demi-cercle sans catégories. Chaque distance forme un arc de produits autour de vous (`?plan=eventail`).
+- **En demi-cercle** : une allée par type de produits (`?plan=cercle`). Les grandes distances y sont resserrées pour que tout reste proche.
+- **En éventail** : le demi-cercle sans catégories. Chaque distance forme un arc de produits autour de vous, avec un passage au milieu. C'est le plan par défaut.
 - **À l'échelle** : une avenue droite où **1 pas = 20 km**. Avec un pas de 80 cm, c'est du 1:25'000, comme les cartes de randonnée suisses. Les pommes de Genève sont à 1 pas, les bananes à 487. On y accède par le bouton « Voir à l'échelle » ou en ajoutant `?plan=ligne` à l'adresse.
 - **À l'échelle, sans catégories** : la même avenue, mais tous les produits d'une même distance sont serrés ensemble. Il ne reste que les vides de la distance (`?plan=ensemble`).
 
